@@ -64,8 +64,8 @@ def slugify_name(value: str) -> str:
     return slug or "species"
 
 
-def sanitize_and_save_photo(raw_bytes: bytes, upload_root: Path) -> str:
-    """Validate an uploaded image, strip EXIF/GPS metadata, and save as JPEG."""
+def sanitize_photo_to_jpeg(raw_bytes: bytes) -> tuple[str, bytes]:
+    """Validate an uploaded image, strip EXIF/GPS metadata, and return (filename, jpeg_bytes)."""
     if not raw_bytes:
         raise ValueError("Uploaded photo is empty.")
     if len(raw_bytes) > MAX_IMAGE_BYTES:
@@ -79,13 +79,20 @@ def sanitize_and_save_photo(raw_bytes: bytes, upload_root: Path) -> str:
             rgb = transposed.convert("RGB")
             rgb.thumbnail((MAX_IMAGE_DIM, MAX_IMAGE_DIM), Image.Resampling.LANCZOS)
 
-            target_dir = upload_root / "sightings"
-            target_dir.mkdir(parents=True, exist_ok=True)
-            filename = f"{uuid.uuid4().hex}.jpg"
-            dest = target_dir / filename
+            out_buf = BytesIO()
             # Saving a freshly converted RGB image without passing exif= strips all EXIF/GPS tags
-            rgb.save(dest, format="JPEG", quality=86, optimize=True)
+            rgb.save(out_buf, format="JPEG", quality=86, optimize=True)
+            jpeg_bytes = out_buf.getvalue()
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("Unsupported or corrupted image file.") from exc
 
+    return f"{uuid.uuid4().hex}.jpg", jpeg_bytes
+
+
+def sanitize_and_save_photo(raw_bytes: bytes, upload_root: Path) -> str:
+    """Validate an uploaded image, strip EXIF/GPS metadata, and save as JPEG on disk."""
+    filename, jpeg_bytes = sanitize_photo_to_jpeg(raw_bytes)
+    target_dir = upload_root / "sightings"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    (target_dir / filename).write_bytes(jpeg_bytes)
     return f"/uploads/sightings/{filename}"

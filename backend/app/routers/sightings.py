@@ -10,9 +10,9 @@ from app.database import get_db
 from app.geo_privacy import (
     VALID_CATEGORIES,
     compute_public_coordinates,
-    sanitize_and_save_photo,
+    sanitize_photo_to_jpeg,
 )
-from app.models import IdSuggestion, Sighting, Species, User, VerificationLog
+from app.models import IdSuggestion, Sighting, Species, UploadedPhoto, User, VerificationLog
 from app.schemas import (
     IdSuggestionCreate,
     IdSuggestionOut,
@@ -149,12 +149,26 @@ async def create_sighting(
 
     raw_bytes = await photo.read()
     try:
-        photo_url = sanitize_and_save_photo(raw_bytes, settings.upload_path)
+        photo_filename, jpeg_bytes = sanitize_photo_to_jpeg(raw_bytes)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
+    # Persist EXIF-stripped photo in PostgreSQL (durable across ephemeral container restarts)
+    db.add(
+        UploadedPhoto(
+            filename=photo_filename,
+            content_type="image/jpeg",
+            data=jpeg_bytes,
+        )
+    )
+    # Also cache locally on disk when writable
+    local_dir = settings.upload_path / "sightings"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    (local_dir / photo_filename).write_bytes(jpeg_bytes)
+    photo_url = f"/uploads/sightings/{photo_filename}"
 
     if is_unknown:
         species = None

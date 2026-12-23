@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -200,3 +201,14 @@ class VerificationLog(Base):
 
     sighting: Mapped["Sighting"] = relationship("Sighting", back_populates="logs")
     actor: Mapped["User | None"] = relationship("User", foreign_keys=[actor_id])
+
+
+class UploadedPhoto(Base):
+    __tablename__ = "uploaded_photos"
+
+    filename: Mapped[str] = mapped_column(String(255), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(80), nullable=False, default="image/jpeg")
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

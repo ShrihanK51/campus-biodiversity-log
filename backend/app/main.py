@@ -1,18 +1,19 @@
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
+import re
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Sighting, Species, User
+from app.models import Sighting, Species, UploadedPhoto, User
 from app.routers import auth, dashboard, sightings, species, verifier
 from app.schemas import HealthResponse
 from app.seed import init_db_and_seed
@@ -38,6 +39,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+@app.get("/uploads/sightings/{filename}", include_in_schema=False)
+def serve_uploaded_photo(filename: str, db: Annotated[Session, Depends(get_db)]):
+    if not SAFE_FILENAME_RE.match(filename) or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    photo = db.get(UploadedPhoto, filename)
+    if photo is not None:
+        return Response(
+            content=photo.data,
+            media_type=photo.content_type,
+            headers={"Cache-Control": "public, max-age=31536000"},
+        )
+    disk_file = (settings.upload_path / "sightings" / filename).resolve()
+    if disk_file.is_file() and disk_file.is_relative_to(settings.upload_path.resolve()):
+        return FileResponse(disk_file)
+    raise HTTPException(status_code=404, detail="Photo not found")
+
 
 app.mount("/uploads", StaticFiles(directory=str(settings.upload_path)), name="uploads")
 app.include_router(auth.router)

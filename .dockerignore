@@ -1,0 +1,11 @@
+.git/
+.pgdata/
+.pgdata.log
+backend/.venv/
+backend/.env
+backend/uploads/demo/
+backend/uploads/sightings/
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+*.pyc
